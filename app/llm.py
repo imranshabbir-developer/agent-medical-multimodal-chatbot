@@ -26,7 +26,8 @@ def chat(messages, model=None, max_tokens=350):
         'model': model or settings.chat_model,
         'messages': messages,
         'stream': False,
-        'keep_alive': '15m',
+        # The image model is large: free its memory straight away on small laptops.
+        'keep_alive': 0 if model == settings.vision_model else '15m',
         'options': {'temperature': 0.1, 'num_ctx': 4096, 'num_predict': max_tokens},
     })
     return data['message']['content'].strip()

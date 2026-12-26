@@ -79,7 +79,7 @@ class AppTests(unittest.TestCase):
 
     def test_strong_match_uses_book_only(self):
         data = self.ask().json()
-        self.assertEqual(data['answer'], 'answer 1')
+        self.assertEqual(data['answer'], 'answer 1' + agent.CARE_NOTICE)
         self.assertEqual(data['sources'], [{'type': 'pdf', 'page': 7, 'score': 0.9}])
         self.assertEqual(self.searches, [])
 
@@ -99,6 +99,12 @@ class AppTests(unittest.TestCase):
         self.ask('unrelated')
         self.assertEqual(len(FakeLLM.calls[-1]), 2)
 
+    def test_follow_up_searches_with_previous_question(self):
+        history = [{'role': 'user', 'content': 'What is asthma?'}, {'role': 'assistant', 'content': 'a'}]
+        search = lambda q: agent.search_text({'question': q, 'history': history})
+        self.assertEqual(search('How is it treated?'), 'What is asthma? How is it treated?')
+        self.assertEqual(search('What is acne?'), 'What is acne?')
+
     def test_errors_are_explained(self):
         FakeLLM.error = llm.LLMError('Ollama is not running.')
         r = self.ask()
@@ -108,13 +114,25 @@ class AppTests(unittest.TestCase):
 
     def test_emergency_notice(self):
         self.assertTrue(self.ask('I have severe chest pain').json()['answer'].startswith('⚠'))
+        history = [{'role': 'user', 'content': 'Symptoms of appendicitis?'}, {'role': 'assistant', 'content': 'a'}]
+        self.assertTrue(self.ask('When should someone with it see a doctor?', history=history).json()['answer'].startswith('⚠'))
         self.assertFalse(self.ask('What is asthma?').json()['answer'].startswith('⚠'))
+
+    def test_waiting_advice_is_removed_in_emergencies(self):
+        reply = 'Pain moves to the lower right. See a doctor if symptoms persist for more than 24 hours or worsen.'
+        with patch.object(agent, 'chat', lambda messages: reply):
+            answer = self.ask('What are the symptoms of appendicitis?').json()['answer']
+        self.assertIn('Pain moves', answer)
+        self.assertNotIn('24 hours', answer)
+        with patch.object(agent, 'chat', lambda messages: 'See a doctor if it lasts 2 days.'):
+            self.assertIn('Get medical help now', self.ask('appendicitis?').json()['answer'])
 
     def test_image_is_described_first(self):
         data = self.ask(image_data='data:image/png;base64,aGk=').json()
         self.assertEqual(FakeLLM.calls[0][0]['images'], ['aGk='])
         self.assertIn('answer 1', FakeLLM.calls[1][-1]['content'])
         self.assertIn('vision', data['tools'])
+        self.assertIn(agent.IMAGE_NOTICE, data['answer'])
 
     def test_vector_search_ranks_by_similarity(self):
         with patch.object(knowledge, 'KB_PATH', Path(_tmp.name) / 'kb.db'):

@@ -46,7 +46,7 @@ def inspect_image(data):
             raise ValueError('Only JPEG/PNG/WebP under 5MB supported')
     except (ValueError,IndexError) as exc:
         raise HTTPException(status_code=400,detail=f'Invalid image: {exc}')
-    prompt='Describe only the visible, medically relevant features in this image in 3 short sentences. Do not diagnose. If it is unclear or not medical, say so.'
+    prompt='Describe what is visible in this image in 2 short sentences. Do not diagnose.'
     return llm.chat([{'role':'user','content':prompt,'images':[payload]}],model=settings.vision_model,max_tokens=120)
 
 
