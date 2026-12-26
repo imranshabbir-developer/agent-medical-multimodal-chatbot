@@ -42,7 +42,7 @@ class FakeLLM:
 class AppTests(unittest.TestCase):
     def setUp(self):
         FakeLLM.calls, FakeLLM.error = [], None
-        self.kb = [{'page': 7, 'text': 'Asthma text', 'score': 0.9, 'source': 'Gale'}]
+        self.kb = [{'page': 7, 'text': 'Asthma text', 'score': 0.9, 'store': 'pinecone'}]
         self.searches = []
         test = self
 
@@ -141,7 +141,11 @@ class AppTests(unittest.TestCase):
                 db.execute('INSERT INTO passages VALUES (?,?,?,?)', (str(i), i, f't{i}', knowledge.normalize(v).tobytes()))
             db.commit()
             db.close()
-            with patch.object(knowledge, 'embed', lambda texts: [[2, 0]]):
+            def down():
+                raise ConnectionError('offline')
+            # Pinecone unreachable: the local copy must still answer.
+            with patch.object(knowledge, 'embed', lambda texts: [[2, 0]]), patch.object(knowledge, 'pinecone_index', down), \
+                    patch.object(main.settings, 'pinecone_api_key', 'x'):
                 self.assertEqual([(x['page'], x['score']) for x in knowledge.search_kb('q')], [(0, 1.0), (2, 0.707)])
 
     def test_chunks_cover_text(self):

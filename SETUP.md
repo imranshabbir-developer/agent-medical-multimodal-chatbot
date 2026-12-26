@@ -24,10 +24,12 @@ Copy `.env.example` to `.env` to change anything. Restart the app afterwards. Ne
 
 | Variable | Meaning |
 |---|---|
+| `PINECONE_API_KEY` | Vector database. Without it, the local copy is searched |
+| `PINECONE_INDEX` | Index name. Created automatically with 384 dimensions |
 | `TAVILY_API_KEY` | Turns on web search. Free key from https://app.tavily.com |
 | `CHAT_MODEL` | `qwen2.5:3b-instruct` gives better answers but is slower |
 | `VISION_MODEL` | Model that describes images |
-| `EMBED_MODEL` | Search model. If you change it, delete `medical_kb.db` and run `ingest.py` again |
+| `EMBED_MODEL` | Search model. If you change it, update `DIMENSION` in `app/knowledge.py`, use a new `PINECONE_INDEX`, delete `medical_kb.db` and run `ingest.py` again |
 | `OLLAMA_URL` | Address of the Ollama server |
 | `API_TOKEN` | Optional password. Enter the same value under "API access" on the page |
 | `ALLOWED_ORIGINS` | Websites allowed to call the API |
@@ -35,7 +37,7 @@ Copy `.env.example` to `.env` to change anything. Restart the app afterwards. Ne
 ## How it works
 
 1. The browser sends the question to `/api/chat`. An image is described first by the image model.
-2. **Retrieve:** the question becomes a vector, and the closest book passages are found.
+2. **Retrieve:** the question becomes a vector, and Pinecone returns the closest book passages.
 3. **Route:** if the best match is weak, or the question asks for something current, the agent also searches the web.
 4. **Answer:** the chat model writes the answer from the passages and web results.
 
@@ -43,12 +45,12 @@ Copy `.env.example` to `.env` to change anything. Restart the app afterwards. Ne
 |---|---|
 | `app/main.py` | API endpoints and web page |
 | `app/agent.py` | LangGraph workflow, system prompt, emergency check |
-| `app/knowledge.py` | Local vector search |
+| `app/knowledge.py` | Pinecone search and local backup |
 | `app/llm.py` | Connection to Ollama |
 | `app/config.py` | Settings |
-| `ingest.py` | Loads the PDF. Safe to stop and run again |
+| `ingest.py` | Chunks and embeds the PDF, then stores it in Pinecone. Safe to stop and run again |
 | `templates/`, `static/` | User interface |
-| `medical_kb.db` | Search index (created by `ingest.py`) |
+| `medical_kb.db` | Local copy of the chunks and embeddings |
 | `medical_memory.db` | Saved conversations |
 
 ## Common problems
@@ -57,7 +59,7 @@ Copy `.env.example` to `.env` to change anything. Restart the app afterwards. Ne
 |---|---|
 | "Start Ollama" | Open the Ollama app |
 | "Run: ollama pull ..." | Run that command in a terminal |
-| "Run: python ingest.py" | Load the book (README, step 4) |
+| "Run: python ingest.py" | Load the book (README, step 5) |
 | Slow answers | Close other programs, especially browser tabs. The first answer is the slowest |
 | Port 8000 is in use | Add `--port 8001`, and open that port in the browser |
 | Voice input does not work | Use Chrome or Edge, allow the microphone, and check the internet connection |
