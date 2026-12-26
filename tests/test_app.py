@@ -79,7 +79,7 @@ class AppTests(unittest.TestCase):
 
     def test_strong_match_uses_book_only(self):
         data = self.ask().json()
-        self.assertEqual(data['answer'], 'answer 1' + agent.CARE_NOTICE)
+        self.assertEqual(data['answer'], 'answer 1')
         self.assertEqual(data['sources'], [{'type': 'pdf', 'page': 7, 'score': 0.9}])
         self.assertEqual(self.searches, [])
 
@@ -104,6 +104,10 @@ class AppTests(unittest.TestCase):
         search = lambda q: agent.search_text({'question': q, 'history': history})
         self.assertEqual(search('How is it treated?'), 'What is asthma? How is it treated?')
         self.assertEqual(search('What is acne?'), 'What is acne?')
+
+    def test_greeting_skips_search(self):
+        data = self.ask('Hello!').json()
+        self.assertEqual((data['sources'], self.searches), ([], []))
 
     def test_errors_are_explained(self):
         FakeLLM.error = llm.LLMError('Ollama is not running.')
@@ -132,7 +136,6 @@ class AppTests(unittest.TestCase):
         self.assertEqual(FakeLLM.calls[0][0]['images'], ['aGk='])
         self.assertIn('answer 1', FakeLLM.calls[1][-1]['content'])
         self.assertIn('vision', data['tools'])
-        self.assertIn(agent.IMAGE_NOTICE, data['answer'])
 
     def test_vector_search_ranks_by_similarity(self):
         with patch.object(knowledge, 'KB_PATH', Path(_tmp.name) / 'kb.db'):

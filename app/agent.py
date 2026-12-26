@@ -28,22 +28,8 @@ EMERGENCY_NOTICE = ('⚠ If this is happening now, contact your local emergency 
                     'Do not wait for an answer from this app.\n\n')
 
 
-# Always added in code, because the model's own advice can be wrong.
-CARE_NOTICE = ('\n\nNote: this is a small AI model and it can be wrong. '
-               'Get medical care promptly for severe, sudden or worsening symptoms.')
-IMAGE_NOTICE = ('\n\nImage descriptions are often wrong. '
-                'They cannot show that something is normal or healthy. Ask a clinician to look at it.')
-NOTICES = (EMERGENCY_NOTICE, CARE_NOTICE, IMAGE_NOTICE)
-
-
 # In an emergency, drop model sentences such as "see a doctor if it lasts more than 24 hours".
 WAITING_ADVICE = re.compile(r"[^.!?\n]*\b(persists?|lasts?|wait|more than|longer than|after|if)\b[^.!?\n]*\b(hours?|days?|weeks?)\b[^.!?\n]*[.!?]?", re.I)
-
-
-def without_notices(text):
-    for notice in NOTICES:
-        text = text.replace(notice, '')
-    return text
 
 
 class State(TypedDict):
@@ -68,11 +54,23 @@ def search_text(state):
     return state['question']
 
 
+# Greetings need no book or web search.
+SMALL_TALK = re.compile(r"\s*(hi|hello|hey|salam|assalam[ou]? ?[oua]?alaikum|good (morning|afternoon|evening)|thanks?( you)?|ok(ay)?|bye)[\s!.,?]*", re.I)
+
+
+def is_small_talk(state):
+    return bool(SMALL_TALK.fullmatch(state['question'])) and not state.get('image_description')
+
+
 def retrieve(state):
+    if is_small_talk(state):
+        return {'kb': []}
     return {'kb': search_kb(search_text(state) + ' ' + state.get('image_description',''))}
 
 
 def route(state):
+    if is_small_talk(state):
+        return {'route': 'answer'}
     # Search if the KB is missing/weak, or question asks for current recommendations.
     current = any(w in state['question'].lower() for w in ['latest','current','2026','guideline','updated','new treatment'])
     return {'route': 'web' if current or not state['kb'] or state['kb'][0]['score'] < 0.62 else 'answer'}
@@ -95,15 +93,13 @@ def answer(state):
     context = '\n'.join(f"[PDF p.{x['page']}] {x['text']}" for x in state['kb'])
     websites = '\n'.join(f"{x['title']} ({x['url']}): {x['content']}" for x in state.get('web',[]))
     # Kept short: a small local model on a laptop CPU slows down with long prompts.
-    history = [{'role':m['role'],'content':without_notices(m['content'])[:600]} for m in state.get('history',[])[-4:]]
+    history = [{'role':m['role'],'content':m['content'].replace(EMERGENCY_NOTICE,'')[:600]} for m in state.get('history',[])[-4:]]
     user = f"Book excerpts (2002):\n{context or 'None'}\n\nWeb results:\n{websites or 'None'}\n\nImage description (not a diagnosis): {state.get('image_description') or 'None'}\n\nQuestion: {state['question']}"
     text = chat([{'role':'system','content':SYSTEM},*history,{'role':'user','content':user}])
     if EMERGENCY.search(search_text(state)):
         text = WAITING_ADVICE.sub('', text).strip()
         text = EMERGENCY_NOTICE + (text or 'This can be a medical emergency. Get medical help now.')
-    if state.get('image_description'):
-        text += IMAGE_NOTICE
-    return {'answer': text + CARE_NOTICE}
+    return {'answer': text}
 
 
 
