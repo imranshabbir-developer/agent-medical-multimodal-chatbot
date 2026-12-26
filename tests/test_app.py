@@ -42,7 +42,7 @@ class FakeLLM:
 class AppTests(unittest.TestCase):
     def setUp(self):
         FakeLLM.calls, FakeLLM.error = [], None
-        self.kb = [{'page': 7, 'text': 'Asthma text', 'score': 0.9, 'source': 'Gale'}]
+        self.kb = [{'page': 7, 'text': 'Asthma text', 'score': 0.9, 'store': 'pinecone'}]
         self.searches = []
         test = self
 
@@ -99,6 +99,16 @@ class AppTests(unittest.TestCase):
         self.ask('unrelated')
         self.assertEqual(len(FakeLLM.calls[-1]), 2)
 
+    def test_follow_up_searches_with_previous_question(self):
+        history = [{'role': 'user', 'content': 'What is asthma?'}, {'role': 'assistant', 'content': 'a'}]
+        search = lambda q: agent.search_text({'question': q, 'history': history})
+        self.assertEqual(search('How is it treated?'), 'What is asthma? How is it treated?')
+        self.assertEqual(search('What is acne?'), 'What is acne?')
+
+    def test_greeting_skips_search(self):
+        data = self.ask('Hello!').json()
+        self.assertEqual((data['sources'], self.searches), ([], []))
+
     def test_errors_are_explained(self):
         FakeLLM.error = llm.LLMError('Ollama is not running.')
         r = self.ask()
@@ -108,7 +118,18 @@ class AppTests(unittest.TestCase):
 
     def test_emergency_notice(self):
         self.assertTrue(self.ask('I have severe chest pain').json()['answer'].startswith('⚠'))
+        history = [{'role': 'user', 'content': 'Symptoms of appendicitis?'}, {'role': 'assistant', 'content': 'a'}]
+        self.assertTrue(self.ask('When should someone with it see a doctor?', history=history).json()['answer'].startswith('⚠'))
         self.assertFalse(self.ask('What is asthma?').json()['answer'].startswith('⚠'))
+
+    def test_waiting_advice_is_removed_in_emergencies(self):
+        reply = 'Pain moves to the lower right. See a doctor if symptoms persist for more than 24 hours or worsen.'
+        with patch.object(agent, 'chat', lambda messages: reply):
+            answer = self.ask('What are the symptoms of appendicitis?').json()['answer']
+        self.assertIn('Pain moves', answer)
+        self.assertNotIn('24 hours', answer)
+        with patch.object(agent, 'chat', lambda messages: 'See a doctor if it lasts 2 days.'):
+            self.assertIn('Get medical help now', self.ask('appendicitis?').json()['answer'])
 
     def test_image_is_described_first(self):
         data = self.ask(image_data='data:image/png;base64,aGk=').json()
@@ -123,7 +144,11 @@ class AppTests(unittest.TestCase):
                 db.execute('INSERT INTO passages VALUES (?,?,?,?)', (str(i), i, f't{i}', knowledge.normalize(v).tobytes()))
             db.commit()
             db.close()
-            with patch.object(knowledge, 'embed', lambda texts: [[2, 0]]):
+            def down():
+                raise ConnectionError('offline')
+            # Pinecone unreachable: the local copy must still answer.
+            with patch.object(knowledge, 'embed', lambda texts: [[2, 0]]), patch.object(knowledge, 'pinecone_index', down), \
+                    patch.object(main.settings, 'pinecone_api_key', 'x'):
                 self.assertEqual([(x['page'], x['score']) for x in knowledge.search_kb('q')], [(0, 1.0), (2, 0.707)])
 
     def test_chunks_cover_text(self):

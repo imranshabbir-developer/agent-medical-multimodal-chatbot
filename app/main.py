@@ -46,7 +46,7 @@ def inspect_image(data):
             raise ValueError('Only JPEG/PNG/WebP under 5MB supported')
     except (ValueError,IndexError) as exc:
         raise HTTPException(status_code=400,detail=f'Invalid image: {exc}')
-    prompt='Describe only the visible, medically relevant features in this image in 3 short sentences. Do not diagnose. If it is unclear or not medical, say so.'
+    prompt='Describe this image.'
     return llm.chat([{'role':'user','content':prompt,'images':[payload]}],model=settings.vision_model,max_tokens=120)
 
 
@@ -108,7 +108,7 @@ def chat(
         return {
             'answer':state['answer'],
             'sources': [{'type':'pdf','page':x['page'],'score':x['score']} for x in state['kb']]+[{'type':'web','url':x['url'],'title':x['title']} for x in state['web']],
-            'tools': ['book']+(['tavily'] if state['route']=='web' and settings.tavily_api_key else [])+(['vision'] if observation else []),
+            'tools': sorted({x['store'] for x in state['kb']})+(['tavily'] if state['route']=='web' and settings.tavily_api_key else [])+(['vision'] if observation else []),
             'conversation_id':thread_id
         }
 
